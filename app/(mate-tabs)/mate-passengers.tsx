@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 
@@ -20,12 +20,25 @@ import {
   rejectBooking,
   updateBookingStatus,
 } from "../../src/services/transport";
+import { playSoundOnce, type SoundKind } from "../../src/services/sound";
 import { COLORS, SPACING } from "../../src/theme";
 import type { Booking, Driver, Trip } from "../../src/types/models";
 import { showToast } from "../../src/utils/toast";
 
 const ABOARD_STATUSES = ["confirmed", "picked_up"];
 const HELD_STATUSES = ["pending", "awaiting_payment"];
+
+/**
+ * The events a Mate wants to hear while the list is live. The Mate's own taps
+ * (`awaiting_payment` after accepting, `picked_up` after boarding someone) are
+ * deliberately silent — they were just pressed, so they need no alarm.
+ */
+const MATE_STATUS_SOUNDS: Record<string, SoundKind | undefined> = {
+  confirmed: "success",
+  cancelled: "alert",
+  expired: "alert",
+  completed: "complete",
+};
 
 function timeOf(value: unknown): string {
   if (!value) return "";
@@ -111,6 +124,36 @@ export default function MatePassengersScreen() {
     }
     return subscribeDriver(trip.driverId, setDriver, () => {});
   }, [trip?.driverId]);
+
+  /**
+   * Sound for what happens to passengers while this list is open: someone
+   * paying, a held seat being released, someone being dropped off.
+   *
+   * The first loaded payload only seeds the set, so opening the screen never
+   * replays history. Clearing it while `loading` is true means a manual retry
+   * re-seeds from the fresh payload instead of firing for every row at once.
+   */
+  const announcedRef = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (loading) {
+      announcedRef.current = null;
+      return;
+    }
+    if (announcedRef.current === null) {
+      announcedRef.current = new Set(
+        bookings.map((booking) => `${booking.id}:${booking.status}`)
+      );
+      return;
+    }
+    const announced = announcedRef.current;
+    for (const booking of bookings) {
+      const statusKey = `${booking.id}:${booking.status}`;
+      if (announced.has(statusKey)) continue;
+      announced.add(statusKey);
+      const sound = MATE_STATUS_SOUNDS[String(booking.status)];
+      if (sound) playSoundOnce(`mate-booking:${statusKey}`, sound);
+    }
+  }, [bookings, loading]);
 
   const retry = useCallback(() => {
     setError(null);

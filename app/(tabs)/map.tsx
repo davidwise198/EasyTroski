@@ -24,6 +24,7 @@ import { RouteLine } from "../../src/components/map/RouteLine";
 import { haversineMeters, formatDistance, formatEta, etaFromDistance } from "../../src/utils/geo";
 import StarRating from "../../src/components/ui/StarRating";
 import { createBooking, cancelBooking, rateDriver, getActiveRoutes, NoSeatsError } from "../../src/services/transport";
+import { bookingStatusSound, playSoundOnce } from "../../src/services/sound";
 import { auth, db } from "../../src/services/firebase";
 import { doc, onSnapshot } from "firebase/firestore";
 import { COLORS, SPACING } from "../../src/theme";
@@ -279,6 +280,14 @@ export default function PassengerMapScreen() {
           const isNewStatus = toastedStatusRef.current !== data.status;
           toastedStatusRef.current = data.status;
           if (!isNewStatus) return;
+
+          // One tone per real transition: the event key is this booking plus
+          // the status it just reached, so re-renders and extra snapshots
+          // cannot repeat it.
+          const statusSound = bookingStatusSound(data.status, data.cancelledBy);
+          if (statusSound) {
+            playSoundOnce(`booking:${snapshot.id}:${data.status}`, statusSound);
+          }
 
           if (data.status === "awaiting_payment") {
             showToast(

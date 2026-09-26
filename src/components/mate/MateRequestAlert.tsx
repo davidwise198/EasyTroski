@@ -11,6 +11,7 @@ import {
   subscribeMateBookings,
 } from "../../services/mates";
 import { confirmBooking, rejectBooking } from "../../services/transport";
+import { playSoundOnce } from "../../services/sound";
 import { COLORS, SPACING } from "../../theme";
 import { showToast } from "../../utils/toast";
 
@@ -109,7 +110,12 @@ export default function MateRequestAlert() {
     );
     if (fresh.length === 0) return;
     fresh.forEach((booking) => known.add(booking.id));
-    setAlertBooking(fresh[fresh.length - 1]);
+    // The `seen` guard above already proves this request is new, so the sound
+    // rides along with the pop-up instead of needing a second ref. The event
+    // key still keeps a second mate screen from playing it twice.
+    const newest = fresh[fresh.length - 1];
+    playSoundOnce(`mate-booking:${newest.id}:pending`, "request");
+    setAlertBooking(newest);
   }, [bookings, trip]);
 
   const dismiss = useCallback(() => {

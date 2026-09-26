@@ -26,6 +26,7 @@ import {
   isPaymentsConfigured,
   submitChargeOtp,
 } from "../../src/services/payments";
+import { playSoundOnce } from "../../src/services/sound";
 import { formatPesewas, normaliseGhanaPhone } from "../../src/utils/money";
 import { COLORS, SPACING } from "../../src/theme";
 import { useThemeColors } from "../../src/contexts/ThemeContext";
@@ -88,6 +89,9 @@ export default function PayBookingScreen() {
 
   // Never let a stale interval or a late response overwrite a finished state.
   const finishedRef = useRef(false);
+  /** False until the booking document has been read once, so sounds are only
+   *  played for transitions this screen actually witnessed. */
+  const sawBookingRef = useRef(false);
   /** True once a charge exists: the booking then belongs to the payment UI, so
    *  a routine document update must not drop the passenger back to "review"
    *  and invite a second payment. */
@@ -126,11 +130,25 @@ export default function PayBookingScreen() {
         setBooking(data);
         setLoadingBooking(false);
 
-        // The backend may close the booking while we're on this screen.
-        if (data.status === "expired") markFinished("expired");
-        else if (data.status === "cancelled") {
+        // The backend may close the booking while we're on this screen. Each
+        // closing state gets its own tone, once — the same event keys the map
+        // uses, so whichever screen sees it first is the one that plays it.
+        // The first payload is catching up with a booking that already moved
+        // (for example reopening a finished payment), so it stays silent.
+        const liveTransition = sawBookingRef.current;
+        sawBookingRef.current = true;
+
+        if (data.status === "expired") {
+          if (liveTransition) playSoundOnce(`booking:${data.id}:expired`, "alert");
+          markFinished("expired");
+        } else if (data.status === "cancelled") {
+          if (liveTransition && data.cancelledBy !== "passenger") {
+            playSoundOnce(`booking:${data.id}:cancelled`, "alert");
+          }
           markFinished(data.cancelReason === "rejected_by_driver" ? "rejected" : "cancelled");
         } else if (data.paymentStatus === "paid" || data.status === "confirmed") {
+          // The backend verified the money — confirm it audibly as well.
+          if (liveTransition) playSoundOnce(`booking:${data.id}:confirmed`, "success");
           markFinished("paid");
         } else if (data.paymentStatus === "failed" && !chargeStartedRef.current) {
           markFinished("failed");
