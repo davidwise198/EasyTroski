@@ -300,6 +300,29 @@ export const updateDriverLocation = async (
   );
 };
 
+/**
+ * Presence heartbeat.
+ *
+ * `locationUpdatedAt` is the field every liveness check in the app reads — the
+ * passenger map (`isDriverLive`), the passenger route list, the admin panel and
+ * the server's own "is this driver really there?" guard on booking creation.
+ * Until now only the GPS watcher moved it, and that watcher is
+ * movement-driven: a driver parked at the station can go a whole lull without
+ * a fix and then look stale while they are perfectly available.
+ *
+ * This refreshes that single timestamp so "online" stays believable without
+ * movement. It writes `locationUpdatedAt` and nothing else, so it can never
+ * touch seats, capacity, ratings, trips or money — the security rules still
+ * check it as an ordinary owner update.
+ */
+export const touchDriverPresence = async (driverId: string) => {
+  await setDoc(
+    doc(db, "drivers", driverId),
+    { locationUpdatedAt: new Date().toISOString() },
+    { merge: true }
+  );
+};
+
 // ---------------------------------------------------------------------------
 // Account data queries
 // ---------------------------------------------------------------------------

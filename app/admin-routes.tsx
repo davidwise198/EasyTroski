@@ -43,6 +43,7 @@ import {
   friendlyPaymentError,
 } from "../src/services/payments";
 import { Route } from "../src/types/models";
+import { driverPresence, DriverPresence } from "../src/services/map";
 
 type Tab = "stats" | "drivers" | "users" | "vehicles" | "bookings" | "trips" | "routes";
 
@@ -176,7 +177,13 @@ export default function AdminDashboardScreen() {
 
   // Stats
   const totalDrivers = drivers.length;
-  const onlineDrivers = drivers.filter((d) => d.online).length;
+  // "Online" means actually reachable: the driver said online AND their device
+  // is still publishing. A driver who closed the app must not be counted here.
+  const driverPresenceMap: Record<string, DriverPresence> = {};
+  drivers.forEach((d) => {
+    driverPresenceMap[d.id] = driverPresence(d);
+  });
+  const onlineDrivers = drivers.filter((d) => driverPresenceMap[d.id] === "online").length;
   const totalVehicles = vehicles.length;
   const activeBookings = bookings.filter(
     (b) => b.status === "pending" || b.status === "confirmed"
@@ -606,9 +613,15 @@ export default function AdminDashboardScreen() {
                     <View key={driver.id} style={styles.listCard}>
                       <View style={styles.listIcon}>
                         <MaterialCommunityIcons
-                          name={driver.online ? "wifi" : "wifi-off"}
+                          name={driverPresenceMap[driver.id] === "online" ? "wifi" : "wifi-off"}
                           size={18}
-                          color={driver.online ? COLORS.success : COLORS.textSecondary}
+                          color={
+                            driverPresenceMap[driver.id] === "online"
+                              ? COLORS.success
+                              : driverPresenceMap[driver.id] === "stale"
+                                ? COLORS.warning
+                                : COLORS.textSecondary
+                          }
                         />
                       </View>
                       <View style={styles.listCopy}>
@@ -616,7 +629,12 @@ export default function AdminDashboardScreen() {
                           {driver.name || driver.userId?.slice(0, 8) + "..."}
                         </AppText>
                         <AppText variant="caption" style={[styles.listSubtitle, ds.listSubtitle]}>
-                          {driver.online ? "Online" : "Offline"} · {driver.availableSeats ?? 0} seats · {driver.vehicleRegistration || driver.vehicleId || "No vehicle"}
+                          {driverPresenceMap[driver.id] === "online"
+                            ? "Online"
+                            : driverPresenceMap[driver.id] === "stale"
+                              ? "Stale — app not reporting"
+                              : "Offline"}{" "}
+                          · {driver.availableSeats ?? 0} seats · {driver.vehicleRegistration || driver.vehicleId || "No vehicle"}
                           {driver.phone ? ` · ${driver.phone}` : ""}
                         </AppText>
                       </View>

@@ -38,6 +38,7 @@ import {
   selfHealAfterRestart,
 } from "../../src/services/transport";
 import { getUserProfile, getPhotoURL } from "../../src/services/profile";
+import useDriverPresenceHeartbeat from "../../src/hooks/useDriverPresenceHeartbeat";
 import { db } from "../../src/services/firebase";
 import {
   formatCutoffHour,
@@ -353,6 +354,11 @@ export default function DriverDashboardScreen() {
       }
     };
   }, [online, user?.uid]);
+
+  // Presence heartbeat: keeps an online driver fresh even when parked and not
+  // producing GPS fixes. Presence only — seats, capacity and money are
+  // untouched, and it stops the moment the app leaves the foreground.
+  useDriverPresenceHeartbeat(user?.uid, online);
 
   const pendingMateRequests = mateRequests.filter((r) => r.status === "pending");
   const connectedMates = mates.filter((m) => m.status === "active");

@@ -32,6 +32,7 @@ import { haversineMeters, formatDistance, formatEta, etaFromDistance } from "../
 import { formatPesewas } from "../../src/utils/money";
 import { subscribeDriver } from "../../src/services/mates";
 import { friendlyPaymentError } from "../../src/services/payments";
+import useDriverPresenceHeartbeat from "../../src/hooks/useDriverPresenceHeartbeat";
 import { COLORS, SPACING } from "../../src/theme";
 import { useThemeColors } from "../../src/contexts/ThemeContext";
 import { useMemo } from "react";
@@ -350,6 +351,12 @@ export default function DriverMapScreen() {
       locationSubscriptionRef.current = null;
     };
   }, [activeTrip, user?.uid, hasConfirmedBooking]);
+
+  // Presence heartbeat: a trotro parked at a station waiting for passengers
+  // produces no GPS movement, so refresh the liveness timestamp while the trip
+  // is live and the app is in the foreground. Presence only — no seat, trip or
+  // payment field is ever touched from here.
+  useDriverPresenceHeartbeat(user?.uid, Boolean(activeTrip));
 
   // Keep the screen awake while a trip is active — a driving driver must never miss a booking
   useEffect(() => {

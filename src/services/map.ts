@@ -27,6 +27,22 @@ export function isDriverLive(driver: {
   return isLocationFresh(driver.locationUpdatedAt);
 }
 
+export type DriverPresence = "online" | "stale" | "offline";
+
+/**
+ * The labelled form of the same rule, for surfaces that need to say *why* a
+ * driver isn't live — the admin panel above all. `online` is the driver's
+ * claim; a fresh `locationUpdatedAt` is the evidence. There is deliberately no
+ * second definition of "live" anywhere in the app.
+ */
+export function driverPresence(driver: {
+  online?: boolean;
+  locationUpdatedAt?: string | null;
+}): DriverPresence {
+  if (driver.online !== true) return "offline";
+  return isLocationFresh(driver.locationUpdatedAt) ? "online" : "stale";
+}
+
 // ---------------------------------------------------------------------------
 // User name cache — avoids repeated Firestore reads for the same driver
 // ---------------------------------------------------------------------------
@@ -505,6 +521,7 @@ export async function getRouteAvailableSeats(routeId: string): Promise<{ totalSe
   const snapshot = await getDocs(tripQuery);
   let totalSeats = 0;
   let totalCapacity = 0;
+  let liveDrivers = 0;
 
   for (const tripDoc of snapshot.docs) {
     const trip = tripDoc.data();
@@ -515,9 +532,13 @@ export async function getRouteAvailableSeats(routeId: string): Promise<{ totalSe
       if (isDriverLive(driver)) {
         totalSeats += driver.availableSeats ?? 0;
         totalCapacity += driver.vehicleCapacity ?? 12;
+        liveDrivers += 1;
       }
     }
   }
 
-  return { totalSeats, totalCapacity, tripCount: snapshot.size };
+  // `tripCount` is what the passenger route list renders as "N drivers", so it
+  // counts drivers who are actually live — not leftover trip rows whose driver
+  // closed the app. A stale driver can no longer advertise a ride here either.
+  return { totalSeats, totalCapacity, tripCount: liveDrivers };
 }
