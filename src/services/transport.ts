@@ -301,6 +301,30 @@ export const updateDriverLocation = async (
 };
 
 /**
+ * Does this account actually have a driver profile?
+ *
+ * `users/{uid}.role === "driver"` and a `drivers/{uid}` document are two
+ * different things, and it is possible to have the role without the profile:
+ * a driver who chose "I'm a Driver" but never finished the vehicle form, a
+ * role an admin granted, or a driver document an admin deleted. Nothing can be
+ * driven from that state — `ensureIds` has no code to hand out, and the backend
+ * refuses both going online and starting a trip with "Your driver profile is
+ * missing." — so the driver screens ask this once and offer the way to fix it
+ * rather than leaving the driver pressing buttons that cannot work.
+ *
+ * A read that fails is NOT treated as absence: an offline phone must not be
+ * told its profile has disappeared.
+ */
+export const hasDriverProfile = async (driverId: string): Promise<boolean> => {
+  try {
+    const snapshot = await getDoc(doc(db, "drivers", driverId));
+    return snapshot.exists();
+  } catch {
+    return true;
+  }
+};
+
+/**
  * Presence heartbeat.
  *
  * `locationUpdatedAt` is the field every liveness check in the app reads — the

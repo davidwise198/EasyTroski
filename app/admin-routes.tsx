@@ -184,6 +184,13 @@ export default function AdminDashboardScreen() {
     driverPresenceMap[d.id] = driverPresence(d);
   });
   const onlineDrivers = drivers.filter((d) => driverPresenceMap[d.id] === "online").length;
+  // Accounts whose role is "driver" but which have no driver profile document
+  // at all. They can neither go online nor start a trip, and because they are
+  // not in the `drivers` collection they never appear in the list below — so
+  // without this they are invisible to the one person who could fix them.
+  const driversWithoutProfile = users.filter(
+    (u) => u.role === "driver" && !drivers.some((d) => d.id === u.id)
+  );
   const totalVehicles = vehicles.length;
   const activeBookings = bookings.filter(
     (b) => b.status === "pending" || b.status === "confirmed"
@@ -596,6 +603,13 @@ export default function AdminDashboardScreen() {
                 <View style={styles.statsGrid}>
                   <StatCard icon="map-marker-distance" value={trips.length} label="Total trips" delay={700} />
                   <StatCard icon="bus" value={activeTrips} label="Active trips" delay={800} color={COLORS.success} />
+                  <StatCard
+                    icon="account-alert"
+                    value={driversWithoutProfile.length}
+                    label="No profile"
+                    delay={900}
+                    color={COLORS.warning}
+                  />
                 </View>
               </View>
             )}
@@ -603,6 +617,27 @@ export default function AdminDashboardScreen() {
             {/* ══════ Drivers ══════ */}
             {activeTab === "drivers" && (
               <View style={styles.list}>
+                {driversWithoutProfile.length > 0 && (
+                  <View style={styles.warningCard}>
+                    <MaterialCommunityIcons
+                      name="alert-circle-outline"
+                      size={18}
+                      color={COLORS.warning}
+                    />
+                    <View style={styles.listCopy}>
+                      <AppText variant="heading" style={[styles.listTitle, ds.listTitle]}>
+                        Drivers without a profile: {driversWithoutProfile.length}
+                      </AppText>
+                      <AppText variant="caption" style={[styles.listSubtitle, ds.listSubtitle]}>
+                        {driversWithoutProfile
+                          .map((u) => u.name || u.email || u.id?.slice(0, 8) + "...")
+                          .join(", ")}{" — "}
+                        they cannot go online or start a trip until driver setup is completed
+                        on their phone.
+                      </AppText>
+                    </View>
+                  </View>
+                )}
                 {drivers.length === 0 ? (
                   <View style={styles.emptyState}>
                     <MaterialCommunityIcons name="steering" size={36} color={COLORS.textSecondary} />
@@ -1215,6 +1250,17 @@ const styles = StyleSheet.create({
 
   /* Lists */
   list: { gap: SPACING.sm },
+  warningCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: COLORS.warning,
+    backgroundColor: "rgba(245,158,11,0.10)",
+    marginBottom: 10,
+  },
   listCard: {
     flexDirection: "row", alignItems: "center", padding: SPACING.md,
     borderRadius: 16, backgroundColor: COLORS.glass,

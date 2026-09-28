@@ -26,7 +26,7 @@ import {
   subscribeDriverBookings,
   getDriverPickupLocations,
 } from "../../src/services/map";
-import { getActiveRoutes, startTrip, endTrip, cancelBooking, updateDriverSeats, updateDriverLocation, getDriverDefaultRoute } from "../../src/services/transport";
+import { getActiveRoutes, startTrip, endTrip, cancelBooking, updateDriverSeats, updateDriverLocation, getDriverDefaultRoute, hasDriverProfile } from "../../src/services/transport";
 import { fetchRoutePath, RoutePath } from "../../src/services/directions";
 import { haversineMeters, formatDistance, formatEta, etaFromDistance } from "../../src/utils/geo";
 import { formatPesewas } from "../../src/utils/money";
@@ -440,10 +440,22 @@ export default function DriverMapScreen() {
 
     setStarting(true);
     try {
+      // A driver with no profile document cannot start anything: the backend
+      // refuses with "Your driver profile is missing." Catch it here, where we
+      // can offer the way out, instead of as an unexplained failure.
+      if (!(await hasDriverProfile(driverId))) {
+        showToast(
+          "warning",
+          "Finish your driver setup",
+          "Add your vehicle details before you start a trip."
+        );
+        router.push("/auth/driver-onboarding");
+        return;
+      }
       await startTrip(driverId, selectedRouteId, "going", seatCount);
     } catch (error) {
       console.error("Trip start error:", error);
-      showToast("error", "Trip start failed", "Could not start trip. Please try again.");
+      showToast("error", "Trip start failed", friendlyPaymentError(error));
     } finally {
       setStarting(false);
     }
@@ -458,7 +470,7 @@ export default function DriverMapScreen() {
       showToast("success", "Trip ended", "You are now offline. Passengers can no longer see this trip.");
     } catch (error) {
       console.error("Trip end error:", error);
-      showToast("error", "Failed to end trip", "Please try again.");
+      showToast("error", "Failed to end trip", friendlyPaymentError(error));
     } finally {
       setEnding(false);
     }

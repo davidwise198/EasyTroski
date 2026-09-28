@@ -170,6 +170,11 @@ export default function DriverDashboardScreen() {
   const [wallet, setWallet] = useState(EMPTY_WALLET);
   const [payoutBusy, setPayoutBusy] = useState(false);
   const [driverCode, setDriverCode] = useState<string | null>(null);
+  const [idError, setIdError] = useState<string | null>(null);
+  // True when the account is a driver but has no `drivers/{uid}` document at
+  // all. Everything a driver does needs that document, so this state drives a
+  // "finish your setup" card instead of buttons that cannot work.
+  const [driverProfileMissing, setDriverProfileMissing] = useState(false);
   const [mateRequests, setMateRequests] = useState<MateJoinRequest[]>([]);
   const [mates, setMates] = useState<MateConnection[]>([]);
   const [mateBusyId, setMateBusyId] = useState<string | null>(null);
@@ -194,6 +199,7 @@ export default function DriverDashboardScreen() {
     const unsub = onSnapshot(
       doc(db, "drivers", driverId),
       (snap) => {
+        setDriverProfileMissing(!snap.exists());
         const data = snap.data();
         if (!data) return;
         if (typeof data.availableSeats === "number") setSeatCount(data.availableSeats);
@@ -221,9 +227,18 @@ export default function DriverDashboardScreen() {
     let cancelled = false;
     ensureMyIds()
       .then((ids) => {
-        if (!cancelled) setDriverCode(ids.driverCode ?? null);
+        if (!cancelled) {
+          setDriverCode(ids.driverCode ?? null);
+          setIdError(null);
+        }
       })
-      .catch(() => {});
+      .catch((error) => {
+        // Swallowing this used to leave "Creating your Driver ID..." on screen
+        // for ever. Whatever the backend said is the only clue the driver has
+        // as to why the ID never appears, so keep it and show it.
+        if (!cancelled) setIdError(friendlyPaymentError(error));
+        console.error("Driver ID error:", error);
+      });
     const unsubRequests = subscribeDriverJoinRequests(uid, setMateRequests, () => {});
     const unsubConnections = subscribeDriverConnections(uid, setMates, () => {});
     return () => {
@@ -445,12 +460,23 @@ export default function DriverDashboardScreen() {
     const driverId = user?.uid;
     if (!driverId) return;
 
+    if (driverProfileMissing) {
+      showToast(
+        "warning",
+        "Profile not set up",
+        "Add your vehicle details before you go online."
+      );
+      return;
+    }
+
     setOnline(nextOnline);
     try {
       await setDriverAvailability(driverId, nextOnline);
-    } catch {
+    } catch (error) {
       setOnline(!nextOnline);
-      showToast("error", "Update failed", "Could not update your availability.");
+      // The reason matters: "Your driver profile is missing." needs a different
+      // response from the driver than a lost connection does.
+      showToast("error", "Couldn't go online", friendlyPaymentError(error));
     }
   };
 
@@ -462,6 +488,14 @@ export default function DriverDashboardScreen() {
     }
     if (activeTrip) {
       showToast("warning", "Trip active", "End your current trip first.");
+      return;
+    }
+    if (driverProfileMissing) {
+      showToast(
+        "warning",
+        "Profile not set up",
+        "Add your vehicle details before you start a trip."
+      );
       return;
     }
 
@@ -480,8 +514,8 @@ export default function DriverDashboardScreen() {
       });
       setOnline(true);
       showToast("success", "Trip started", "Passengers can now see you.");
-    } catch {
-      showToast("error", "Failed", "Could not start trip. Try again.");
+    } catch (error) {
+      showToast("error", "Couldn't start trip", friendlyPaymentError(error));
     } finally {
       setStarting(false);
     }
@@ -497,8 +531,8 @@ export default function DriverDashboardScreen() {
       setActiveTrip(null);
       setOnline(false);
       showToast("success", "Trip ended", "You are now offline.");
-    } catch {
-      showToast("error", "Failed", "Could not end trip. Try again.");
+    } catch (error) {
+      showToast("error", "Couldn't end trip", friendlyPaymentError(error));
     } finally {
       setEnding(false);
     }
@@ -566,7 +600,7 @@ export default function DriverDashboardScreen() {
                     : "Go online when you are ready to drive."}
               </AppText>
             </View>
-            {!activeTrip && (
+            {!activeTrip && !driverProfileMissing && (
               <Switch
                 value={online}
                 onValueChange={(v) => void handleAvailability(v)}
@@ -575,6 +609,35 @@ export default function DriverDashboardScreen() {
               />
             )}
           </View>
+
+          {/* ─── Finish setup ───
+              An account can be a driver without a driver profile (an abandoned
+              sign-up, a role an admin granted, a profile an admin deleted).
+              Until the vehicle details are filled in there is no Driver ID and
+              nothing can be driven, so this is the only thing worth showing. */}
+          {driverProfileMissing && (
+            <View style={styles.setupCard}>
+              <View style={styles.setupHeader}>
+                <MaterialCommunityIcons
+                  name="card-account-details-outline"
+                  size={22}
+                  color={COLORS.warning}
+                />
+                <AppText variant="heading" style={[styles.setupTitle, ds.text]}>
+                  Finish your driver setup
+                </AppText>
+              </View>
+              <AppText variant="caption" style={[styles.setupBody, ds.secondary]}>
+                Your vehicle details are missing, which is why you have no Driver ID and
+                cannot go online. Add them once and everything here unlocks.
+              </AppText>
+              <PrimaryButton
+                title="Add vehicle details"
+                onPress={() => router.push("/auth/driver-onboarding")}
+                style={styles.setupButton}
+              />
+            </View>
+          )}
 
           {/* ─── Active trip quick actions ─── */}
           {activeTrip && (
@@ -704,7 +767,7 @@ export default function DriverDashboardScreen() {
             <PrimaryButton
               title={starting ? "Starting..." : "Start trip"}
               onPress={() => void handleStartTrip()}
-              disabled={starting || !selectedRouteId}
+              disabled={starting || !selectedRouteId || driverProfileMissing}
               style={styles.startButton}
             />
           )}
@@ -810,7 +873,10 @@ export default function DriverDashboardScreen() {
             <AppText variant="caption" style={[styles.mateHelp, ds.secondary]}>
               {driverCode
                 ? "Give a mate this ID so they can join you. Your Mate handles passenger bookings, so assign one before you take requests."
-                : "Creating your Driver ID..."}
+                : idError ||
+                  (driverProfileMissing
+                    ? "Your Driver ID appears once your driver profile is complete."
+                    : "Creating your Driver ID...")}
             </AppText>
 
             {activeTrip && !assignedMateId ? (
@@ -937,6 +1003,28 @@ export default function DriverDashboardScreen() {
 // ---------------------------------------------------------------------------
 
 const styles = StyleSheet.create({
+  setupCard: {
+    padding: SPACING.lg,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: COLORS.warning,
+    backgroundColor: "rgba(245,158,11,0.10)",
+    marginBottom: SPACING.lg,
+  },
+  setupHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACING.sm,
+  },
+  setupTitle: { fontSize: 16, lineHeight: 21 },
+  setupBody: {
+    marginTop: SPACING.sm,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  setupButton: {
+    marginTop: SPACING.md,
+  },
   mateCard: {
     borderWidth: 1,
     borderRadius: 18,

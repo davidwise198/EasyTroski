@@ -175,13 +175,35 @@ export async function ensureMateProfile(mateId: string): Promise<MateProfile> {
   return { id: mateId, name, code };
 }
 
-/** Called by the app on start so the signed-in user has whatever ID fits their role. */
+/**
+ * Called by the app on start so the signed-in user has whatever ID fits their
+ * role.
+ *
+ * A driver ending up with no ID is never a normal answer. Either they have no
+ * driver profile at all — a state nothing can be driven from, and one the
+ * driver screen answers with a "finish your setup" card — or the code could
+ * not be claimed just now. Both used to come back as a successful `null`, which
+ * left "Creating your Driver ID..." on the driver's screen for ever with
+ * nothing to act on.
+ */
 export async function ensureIds(
   uid: string,
   role: unknown
 ): Promise<{ role: string; driverCode?: string | null; mateCode?: string | null }> {
   const roleName = typeof role === "string" ? role : "";
-  if (roleName === "driver") return { role: roleName, driverCode: await ensureDriverCode(uid) };
+
+  if (roleName === "driver") {
+    const driverCode = await ensureDriverCode(uid);
+    if (!driverCode) {
+      const driver = await getDocument(`drivers/${uid}`);
+      if (!driver) {
+        throw new ApiError("driver_unavailable", "Your driver profile is missing.", 404);
+      }
+      throw new ApiError("unknown", "We couldn't create your Driver ID. Please try again.", 500);
+    }
+    return { role: roleName, driverCode };
+  }
+
   if (roleName === "mate") {
     const profile = await ensureMateProfile(uid);
     return { role: roleName, mateCode: profile.code };

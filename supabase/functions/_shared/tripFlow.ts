@@ -28,25 +28,37 @@ import { DEFAULT_VEHICLE_CAPACITY, writeSeatsOffered } from "./seats.ts";
 
 const LIVE_BOOKING_STATUSES = ["pending", "awaiting_payment", "confirmed", "picked_up"];
 
-/** Driver toggles availability without starting a trip. */
+/**
+ * Driver toggles availability without starting a trip.
+ *
+ * The write is a compare-and-swap on the driver document, and that document is
+ * the busiest one in the app: while a driver is online their own phone writes
+ * `locationUpdatedAt` on a heartbeat and `currentLocation` on every GPS fix,
+ * and opening the driver screen can have just written a Driver ID onto it. A
+ * single read-then-write therefore loses to the app's own writes and fails
+ * outright — which is what made going online (or offline) look broken. Re-read
+ * and try again, the way every other driver-doc write in the backend does.
+ */
 export async function setDriverOnlineCore(driverId: string, online: boolean): Promise<{ online: boolean }> {
-  const driver = await getDocument(`drivers/${driverId}`);
-  if (!driver) throw new ApiError("driver_unavailable", "Your driver profile is missing.", 404);
+  await withRetry(async () => {
+    const driver = await getDocument(`drivers/${driverId}`);
+    if (!driver) throw new ApiError("driver_unavailable", "Your driver profile is missing.", 404);
 
-  await commit([
-    updateWrite(
-      `drivers/${driverId}`,
-      {
-        online,
-        status: online ? "online" : "offline",
-        // An offline driver advertises no seats at all.
-        ...(online ? {} : { availableSeats: 0 }),
-        updatedAt: nowIso(),
-      },
-      ["online", "status", ...(online ? [] : ["availableSeats"]), "updatedAt"],
-      driver.updateTime
-    ),
-  ]);
+    await commit([
+      updateWrite(
+        `drivers/${driverId}`,
+        {
+          online,
+          status: online ? "online" : "offline",
+          // An offline driver advertises no seats at all.
+          ...(online ? {} : { availableSeats: 0 }),
+          updatedAt: nowIso(),
+        },
+        ["online", "status", ...(online ? [] : ["availableSeats"]), "updatedAt"],
+        driver.updateTime
+      ),
+    ]);
+  });
 
   if (!online) await releaseHeldBookings(driverId, "driver_offline");
 
